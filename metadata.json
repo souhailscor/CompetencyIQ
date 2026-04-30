@@ -1,0 +1,6 @@
+{
+  "name": "CompetencyIQ - Intelligent Excel Analysis",
+  "description": "An intelligent student competency analysis system that automatically detects structures, students, and grades from any Excel file.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}

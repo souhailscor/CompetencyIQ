@@ -1,0 +1,121 @@
+import { GoogleGenAI } from "@google/genai";
+
+export default async function handler(req: any, res: any) {
+  if (req.method !== 'POST') {
+    return res.status(405).json({ error: 'Method Not Allowed' });
+  }
+
+  console.log("[Vercel API] Received report generation request");
+
+  try {
+    const data = req.body;
+    if (!data) {
+      return res.status(400).json({ error: "Missing analysis data" });
+    }
+
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey || apiKey === "PASTE_GEMINI_KEY_HERE" || apiKey === "") {
+      return res.status(500).json({ error: "GEMINI_API_KEY is missing in hosting environment variables." });
+    }
+
+    const ai = new GoogleGenAI({ apiKey });
+
+    const subjectStr = (data.subject || '').toLowerCase();
+    const isFrench = subjectStr.includes('français') || subjectStr.includes('french');
+    const targetLanguage = isFrench ? 'French' : 'Arabic';
+
+    const prompt = targetLanguage === 'French' ? `
+        Rédigez un RAPPORT PÉDAGOGIQUE ANALYTIQUE DÉTAILLÉ (entre 1000 et 1400 mots).
+        Vous êtes un inspecteur de l'éducation nationale expérimenté ou un conseiller pédagogique expert.
+        Le ton doit être professionnel, analytique, nuancé et hautement constructif.
+        
+        DONNÉES DU DIAGNOSTIC :
+        - Matière : ${data.subject}
+        - Niveau : ${data.level}
+        - Effectif : ${data.studentCount}
+        - Classe : ${data.className}
+        - Taux de réussite globale : ${data.overallSuccessRate}%
+        - Taux de besoin de soutien : ${data.supportRate}%
+        
+        RÉSULTATS PAR COMPÉTENCE :
+        ${data.competencies.map((c: any, i: number) => `- ${c}: ${data.competencyPercentages[i]}%`).join('\n')}
+        
+        COMPÉTENCES FORTES : ${data.strongCompetencies.join(', ') || 'Aucune'}
+        COMPÉTENCES FRAGILES : ${data.weakCompetencies.join(', ') || 'Aucune'}
+        
+        RÈGLES D'ÉCRITURE :
+        - NE FAITES PAS un court résumé. Le rapport doit être LONG et exhaustif.
+        - INTERPRÉTEZ les chiffres, ne vous contentez pas de les citer.
+        - Si une compétence n'a qu'un code technique (ex: PO1, LF1), transformez-le en une description pédagogique significative.
+        - Identifiez des zones d'amélioration même si les résultats sont bons.
+        
+        STRUCTURE OBLIGATOIRE (Utilisez H1, H2, H3 en Markdown) :
+        # Rapport pédagogique analytique détaillé
+        ## Introduction générale
+        ## Données générales de la classe
+        ## Analyse statistique globale
+        ## Analyse des compétences
+        ### Compétences maîtrisées
+        ### Compétences nécessitant un soutien
+        ## Points forts
+        ## Points faibles
+        ## Plan de soutien détaillé (Pour chaque compétence fragile, inclure : Nature de la difficulté, Cause probable, Activités de soutien pratiques, Modalités de travail en classe, Durée suggérée, Indicateur de progrès)
+        ## Recommandations pédagogiques
+        ## Conclusion
+      ` : `
+        صغ تقريراً تربوياً تحليلياً مفصلاً (بين 1000 و 1400 كلمة).
+        أنت مفتش تربوي خبير أو مستشار بيداغوجي متمرس.
+        يجب أن يكون الأسلوب مهنياً، تحليلياً، دقيقاً وبناءً للغاية.
+        
+        معطيات التشخيص:
+        - المادة: ${data.subject}
+        - المستوى: ${data.level}
+        - عدد التلاميذ: ${data.studentCount}
+        - اسم القسم: ${data.className}
+        - نسبة النجاح العامة: ${data.overallSuccessRate}%
+        - نسبة الحاجة للدعم: ${data.supportRate}%
+        
+        نتائج الكفايات:
+        ${data.competencies.map((c: any, i: number) => `- ${c}: ${data.competencyPercentages[i]}%`).join('\n')}
+        
+        الكفايات المتحكم فيها: ${data.strongCompetencies.join('، ') || 'لا يوجد'}
+        الكفايات المتعثرة: ${data.weakCompetencies.join('، ') || 'لا يوجد'}
+        
+        قواعد الكتابة:
+        - لا تكتب ملخصاً قصيراً. التقرير يجب أن يكون طويلاً وشاملاً.
+        - فسر الأرقام ولا تكتفِ بسردها.
+        - إذا كانت الكفاية تحمل كوداً تقنياً فقط (مثل PO1)، أعد صيغتها كوصوف بيداغوجي ذي معنى.
+        - حدد مجالات التحسين حتى لو كانت النتائج مرتفعة.
+        
+        الهيكل الإلزامي (استخدم H1, H2, H3):
+        # تقرير تربوي تحليلي مفصل
+        ## مقدمة عامة
+        ## المعطيات العامة للقسم
+        ## التحليل الإحصائي العام
+        ## تحليل نتائج الكفايات
+        ### الكفايات المتحكم فيها
+        ### الكفايات التي تحتاج إلى دعم
+        ## نقاط القوة
+        ## نقاط الضعف
+        ## خطة الدعم المفصلة (لكل كفاية متعثرة، أدرج: طبيعة التعثر، سبب محتمل، أنشطة دعم عملية، طريقة الاشتغال داخل القسم، مدة مقترحة للدعم، مؤشر قياس التحسن)
+        ## توصيات تربوية
+        ## خاتمة
+      `;
+
+    const response = await ai.models.generateContent({
+      model: "gemini-1.5-flash",
+      contents: prompt
+    });
+
+    const content = response.text;
+
+    if (!content) {
+      throw new Error("Empty response from Gemini");
+    }
+
+    res.status(200).json({ report: content });
+  } catch (error: any) {
+    console.error("[Vercel API] Error:", error);
+    res.status(500).json({ error: error.message || "Internal Server Error" });
+  }
+}
